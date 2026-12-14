@@ -270,13 +270,36 @@ class TeamsExporter:
     # User display name map: creator_id -> display_name (from messages)
     # ------------------------------------------------------------------
 
-    def build_user_map(self, messages_by_conv: dict[str, list[dict]]) -> dict[str, str]:
-        user_map: dict[str, str] = {}
+    def load_profiles(self) -> dict[str, str]:
+        """Load user/bot profiles: mri -> displayName.
+
+        Covers people who never appear as a message sender with a display name,
+        including the signed-in user, whose own messages carry no imDisplayName.
+        """
+        profiles: dict[str, str] = {}
+        for db in self._find_db("Teams:profiles:"):
+            for record in self._iter_store_records(db, "profiles"):
+                val = record.value
+                if not isinstance(val, dict):
+                    continue
+                mri = _safe_str(val.get("mri")) or ""
+                name = _safe_str(val.get("displayName")) or ""
+                if mri and name and mri not in profiles:
+                    profiles[mri] = name
+        return profiles
+
+    def build_user_map(
+        self,
+        messages_by_conv: dict[str, list[dict]],
+        profiles: dict[str, str] | None = None,
+    ) -> dict[str, str]:
+        """Map user ID -> display name. Profile names win; message sender names fill gaps."""
+        user_map: dict[str, str] = dict(profiles or {})
         for msgs in messages_by_conv.values():
             for m in msgs:
                 uid = m.get("senderId") or ""
                 name = m.get("sender") or ""
-                if uid and name and uid not in user_map:
+                if uid and name and name != uid and uid not in user_map:
                     user_map[uid] = name
         return user_map
 
@@ -362,7 +385,7 @@ class TeamsExporter:
                 file=sys.stderr,
             )
 
-        user_map = self.build_user_map(messages_by_conv)
+        user_map = self.build_user_map(messages_by_conv, self.load_profiles())
 
         # Second pass: resolve sender names where sender == senderId
         for msgs in messages_by_conv.values():
