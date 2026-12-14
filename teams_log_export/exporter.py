@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import itertools
 import json
 import pathlib
 import re
@@ -189,7 +190,13 @@ class TeamsExporter:
                 continue
             if "streams-replychain-manager" in db.name:
                 continue
-            for record in self._iter_store_records(db, "replychains"):
+            # Newer Teams builds moved messages from "replychains" to "replychains-2";
+            # read both so older and newer caches work.
+            records = itertools.chain(
+                self._iter_store_records(db, "replychains"),
+                self._iter_store_records(db, "replychains-2"),
+            )
+            for record in records:
                 val = record.value
                 if not isinstance(val, dict):
                     continue
