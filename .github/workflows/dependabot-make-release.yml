@@ -38,11 +38,14 @@ jobs:
 
       - name: Resolve parameters
         id: params
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          VERSION_BUMP: ${{ inputs.version_bump }}
         run: |
-          if [ "${{ github.event_name }}" = "schedule" ]; then
+          if [ "$EVENT_NAME" = "schedule" ]; then
             echo "version_bump=patch" >> "$GITHUB_OUTPUT"
           else
-            echo "version_bump=${{ inputs.version_bump }}" >> "$GITHUB_OUTPUT"
+            echo "version_bump=$VERSION_BUMP" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Check if dependabot-updates is ahead of main
