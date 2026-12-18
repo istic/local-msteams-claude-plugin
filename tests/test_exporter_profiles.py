@@ -38,6 +38,21 @@ def test_load_profiles_skips_records_without_name_or_mri():
     assert exp.load_profiles() == {}
 
 
+def test_load_profiles_keeps_newest_record_per_mri():
+    exp = _exporter([_profile(BOB_ID, "Robert Smith", seq=5), _profile(BOB_ID, "Bob Smith", seq=2)])
+    assert exp.load_profiles() == {BOB_ID: "Robert Smith"}
+
+
+def test_load_profiles_returns_partial_result_when_store_read_fails():
+    def records():
+        yield _profile(SELF_ID, "Me Myself")
+        raise FileNotFoundError("blob pruned")
+
+    exp = _exporter([])
+    exp._iter_store_records = lambda _db, store: records()
+    assert exp.load_profiles() == {SELF_ID: "Me Myself"}
+
+
 def test_build_user_map_uses_profiles_for_ids_with_no_messages():
     exp = TeamsExporter("/nonexistent")
     msgs = {"c": [{"senderId": BOB_ID, "sender": "Bob"}]}

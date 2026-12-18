@@ -275,17 +275,31 @@ class TeamsExporter:
 
         Covers people who never appear as a message sender with a display name,
         including the signed-in user, whose own messages carry no imDisplayName.
+
+        Keeps the newest record (highest ldb_seq_no) per mri, so a renamed user
+        gets their current name. Profiles only add names, so a failure reading
+        them is reported and the names read so far are returned, rather than
+        aborting the whole load.
         """
         profiles: dict[str, str] = {}
-        for db in self._find_db("Teams:profiles:"):
-            for record in self._iter_store_records(db, "profiles"):
-                val = record.value
-                if not isinstance(val, dict):
-                    continue
-                mri = _safe_str(val.get("mri")) or ""
-                name = _safe_str(val.get("displayName")) or ""
-                if mri and name and mri not in profiles:
+        seqnos: dict[str, int] = {}
+        try:
+            for db in self._find_db("Teams:profiles:"):
+                for record in self._iter_store_records(db, "profiles"):
+                    val = record.value
+                    if not isinstance(val, dict):
+                        continue
+                    mri = _safe_str(val.get("mri")) or ""
+                    name = _safe_str(val.get("displayName")) or ""
+                    if not (mri and name):
+                        continue
+                    seqno = record.ldb_seq_no or 0
+                    if mri in seqnos and seqnos[mri] >= seqno:
+                        continue
+                    seqnos[mri] = seqno
                     profiles[mri] = name
+        except Exception as exc:
+            print(f"Warning: could not read Teams profiles: {exc}", file=sys.stderr)
         return profiles
 
     def build_user_map(
