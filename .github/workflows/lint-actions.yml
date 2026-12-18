@@ -10,8 +10,13 @@ on:
     paths:
       - ".github/workflows/**"
 
-permissions: read-all
+permissions:
+  contents: read
 
 jobs:
   actionlint:
-    uses: istic/shared-workflows/.github/workflows/lint-actions.yml@main
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Lint GitHub Actions workflows
+        uses: rhysd/actionlint@v1.7.12
