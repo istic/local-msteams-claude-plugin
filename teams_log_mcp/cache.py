@@ -28,7 +28,7 @@ class TeamsCache:
         channels = self._exporter.load_channel_names()
         conversations = self._exporter.load_conversations()
         messages_by_conv = self._exporter.load_messages()
-        user_map = self._exporter.build_user_map(messages_by_conv)
+        user_map = self._exporter.build_user_map(messages_by_conv, self._exporter.load_profiles())
 
         for msgs in messages_by_conv.values():
             for m in msgs:
