@@ -13,10 +13,16 @@ class TeamsCache:
     def __init__(self, teams_root: str):
         self._exporter = TeamsExporter(teams_root)
         self._data: dict | None = None
-        self._loaded_at: float = 0.0
+        # monotonic() time of the last successful load; None forces a reload.
+        # (A 0.0 sentinel breaks on hosts up < TTL_SECONDS, where monotonic() is small.)
+        self._loaded_at: float | None = None
 
     def _is_stale(self) -> bool:
-        return self._data is None or (time.monotonic() - self._loaded_at) > TTL_SECONDS
+        return (
+            self._data is None
+            or self._loaded_at is None
+            or (time.monotonic() - self._loaded_at) > TTL_SECONDS
+        )
 
     def _load(self) -> None:
         channels = self._exporter.load_channel_names()
@@ -57,9 +63,9 @@ class TeamsCache:
                     "channels": {},
                     "user_map": {},
                 }
-                self._loaded_at = 0.0  # don't cache the error; retry next call
+                self._loaded_at = None  # don't cache the error; retry next call
         return self._data
 
     def invalidate(self) -> None:
         """Force reload on next call."""
-        self._loaded_at = 0.0
+        self._loaded_at = None

@@ -1,6 +1,7 @@
+import time
 from unittest.mock import MagicMock, patch
 
-from teams_log_mcp.cache import TeamsCache
+from teams_log_mcp.cache import TTL_SECONDS, TeamsCache
 from tests.conftest import FIXTURE
 
 
@@ -51,7 +52,7 @@ def test_reloads_when_stale():
     with patch("teams_log_mcp.cache.TeamsExporter", return_value=mock):
         cache = TeamsCache("/fake")
         cache.get()
-        cache._loaded_at = 0.0  # force stale by backdating timestamp
+        cache._loaded_at = time.monotonic() - TTL_SECONDS - 1  # backdate past TTL
         cache.get()
     assert mock.load_channel_names.call_count == 2
 
@@ -125,3 +126,17 @@ def test_error_is_not_cached_retries_next_call():
     assert "error" in first
     assert "error" not in second
     assert "conversations" in second
+
+
+def test_invalidate_reloads_on_freshly_booted_host():
+    """monotonic() can be < TTL_SECONDS on a just-booted host (e.g. a CI runner)."""
+    mock = _mock_exporter()
+    with (
+        patch("teams_log_mcp.cache.TeamsExporter", return_value=mock),
+        patch("teams_log_mcp.cache.time.monotonic", return_value=10.0),
+    ):
+        cache = TeamsCache("/fake")
+        cache.get()
+        cache.invalidate()
+        cache.get()
+    assert mock.load_channel_names.call_count == 2
