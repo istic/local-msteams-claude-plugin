@@ -3,3 +3,8 @@ framework:
   - github_actions
   - secrets
 quiet: true
+skip-check:
+  # CKV_GHA_7: workflow_dispatch must have no inputs. The release workflows take
+  # deliberate manual inputs (version bump type, tag to deploy); they reach the
+  # shell only through env vars, not ${{ }} interpolation in run: scripts.
+  - CKV_GHA_7
