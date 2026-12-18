@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import itertools
 import json
 import pathlib
 import re
@@ -189,7 +190,13 @@ class TeamsExporter:
                 continue
             if "streams-replychain-manager" in db.name:
                 continue
-            for record in self._iter_store_records(db, "replychains"):
+            # Newer Teams builds moved messages from "replychains" to "replychains-2";
+            # read both so older and newer caches work.
+            records = itertools.chain(
+                self._iter_store_records(db, "replychains"),
+                self._iter_store_records(db, "replychains-2"),
+            )
+            for record in records:
                 val = record.value
                 if not isinstance(val, dict):
                     continue
@@ -263,13 +270,50 @@ class TeamsExporter:
     # User display name map: creator_id -> display_name (from messages)
     # ------------------------------------------------------------------
 
-    def build_user_map(self, messages_by_conv: dict[str, list[dict]]) -> dict[str, str]:
-        user_map: dict[str, str] = {}
+    def load_profiles(self) -> dict[str, str]:
+        """Load user/bot profiles: mri -> displayName.
+
+        Covers people who never appear as a message sender with a display name,
+        including the signed-in user, whose own messages carry no imDisplayName.
+
+        Keeps the newest record (highest ldb_seq_no) per mri, so a renamed user
+        gets their current name. Profiles only add names, so a failure reading
+        them is reported and the names read so far are returned, rather than
+        aborting the whole load.
+        """
+        profiles: dict[str, str] = {}
+        seqnos: dict[str, int] = {}
+        try:
+            for db in self._find_db("Teams:profiles:"):
+                for record in self._iter_store_records(db, "profiles"):
+                    val = record.value
+                    if not isinstance(val, dict):
+                        continue
+                    mri = _safe_str(val.get("mri")) or ""
+                    name = _safe_str(val.get("displayName")) or ""
+                    if not (mri and name):
+                        continue
+                    seqno = record.ldb_seq_no or 0
+                    if mri in seqnos and seqnos[mri] >= seqno:
+                        continue
+                    seqnos[mri] = seqno
+                    profiles[mri] = name
+        except Exception as exc:
+            print(f"Warning: could not read Teams profiles: {exc}", file=sys.stderr)
+        return profiles
+
+    def build_user_map(
+        self,
+        messages_by_conv: dict[str, list[dict]],
+        profiles: dict[str, str] | None = None,
+    ) -> dict[str, str]:
+        """Map user ID -> display name. Profile names win; message sender names fill gaps."""
+        user_map: dict[str, str] = dict(profiles or {})
         for msgs in messages_by_conv.values():
             for m in msgs:
                 uid = m.get("senderId") or ""
                 name = m.get("sender") or ""
-                if uid and name and uid not in user_map:
+                if uid and name and name != uid and uid not in user_map:
                     user_map[uid] = name
         return user_map
 
@@ -355,7 +399,7 @@ class TeamsExporter:
                 file=sys.stderr,
             )
 
-        user_map = self.build_user_map(messages_by_conv)
+        user_map = self.build_user_map(messages_by_conv, self.load_profiles())
 
         # Second pass: resolve sender names where sender == senderId
         for msgs in messages_by_conv.values():
